@@ -173,11 +173,12 @@ export type Segment = { kind: "text"; runs: TextRun[] } | { kind: "image"; image
 export type Row = { kind: "line"; segments: Segment[] } | { kind: "band"; left: Segment[][]; image: Extract<Segment, { kind: "image" }>; right: Segment[][] };
 export type Part = { kind: "markdown"; text: string } | { kind: "rich"; rows: Row[] };
 export interface MessagePlan { rich: boolean; parts: Part[] }
-export interface Host { wasm(): Promise<WebAssembly.Module>; readGlyphs(name: string): Promise<unknown[]> }
+export interface Host { wasm(): Promise<WebAssembly.Module>; readGlyphs(name: string): Promise<unknown[]>; texPackages?: string }
 export interface RenderSettings { width: number; images: boolean; mathColor: string; cellAspect?: number }
 export declare const MATH_COLORS: { readonly dark: "#ffffff"; readonly light: "#000000" };
 export declare function start(host: Host): Promise<boolean>;
 export declare function engineStatus(): string;
+export declare function texPackagesStatus(): string;
 export declare function renderText(text: string, settings: RenderSettings): Promise<MessagePlan>;
 export declare function mightNeedCore(text: string): boolean;
 export declare function formulaAlt(tex: string, display: boolean): string;

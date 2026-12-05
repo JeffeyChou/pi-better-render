@@ -18,6 +18,7 @@ await bundle.start({
 		loaded.push(name);
 		return JSON.parse(readFileSync(new URL(`glyphs/${name}.json`, lib), "utf8"));
 	},
+	texPackages: "-physics, nosuchpackage",
 });
 
 const images = (plan: Awaited<ReturnType<typeof bundle.renderText>>) =>
@@ -25,6 +26,13 @@ const images = (plan: Awaited<ReturnType<typeof bundle.renderText>>) =>
 
 test("claude bundle: loads MathJax and resvg-wasm", () => {
 	assert.equal(bundle.engineStatus(), "MathJax + resvg-wasm");
+});
+
+test("claude bundle: the host's TeX package setting is applied", async () => {
+	assert.equal(bundle.texPackagesStatus(), "all but physics (unknown, ignored: nosuchpackage)");
+	// Without physics, \\qty is unknown to MathJax and stays text; \\div still typesets.
+	const plan = await bundle.renderText("$a \\div b$ and $\\qty{3}{m}$", { width: 80, images: true, mathColor: "#ffffff" });
+	assert.deepEqual(images(plan).map((p) => p.image.tex), ["a \\div b"]);
 });
 
 test("claude bundle: formulas that need on-demand glyph data become pictures", async () => {

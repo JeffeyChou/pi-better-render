@@ -2,6 +2,7 @@
  * pi's MathBackend: MathJax from the vendored CommonJS bundle (published
  * package) or node_modules (development checkout), rasterized by resvg-js with
  * the fonts cjk-font.ts picks for \text{…}. Installed on import.
+ * PI_BETTER_RENDER_TEX_PACKAGES chooses the TeX packages (see resolveTexPackages).
  */
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,4 +31,5 @@ setMathBackend({
 			.render()
 			.asPng();
 	},
+	texPackages: () => process.env.PI_BETTER_RENDER_TEX_PACKAGES,
 });

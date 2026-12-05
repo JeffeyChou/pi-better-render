@@ -23,6 +23,8 @@ export interface MathBackend {
 	loadLibrary(): any;
 	/** Rasterize a complete SVG document to PNG bytes. */
 	rasterizeSvg(svg: string): Uint8Array;
+	/** The user's TeX package setting (see `resolveTexPackages`), read when MathJax loads. */
+	texPackages?(): string | undefined;
 }
 
 let backend: MathBackend | undefined;
@@ -72,12 +74,73 @@ export function mathjaxError(): string | undefined {
 	return loadError;
 }
 
-/** Common LaTeX macros that no MathJax package defines. */
+/**
+ * Common LaTeX macros that no MathJax package defines, and standard LaTeX
+ * meanings that a loaded package would otherwise replace: `physics` turns
+ * `\div` into `\nabla\cdot` (its divergence), which breaks arithmetic such as
+ * `a \div b`; its long form `\divergence` keeps the divergence.
+ */
 const MACROS = {
 	bm: ["\\boldsymbol{#1}", 1],
 	llbracket: "\\mathopen{\u27E6}",
 	rrbracket: "\\mathclose{\u27E7}",
+	div: "\\mathbin{\u00F7}",
 };
+
+const REQUIRED_PACKAGES = ["base", "configmacros"];
+
+export interface TexPackages {
+	/** The packages MathJax loads, in order; always holds `base` and `configmacros`. */
+	packages: string[];
+	/** Names from the setting that are not in the bundle, so not loaded. */
+	unknown: string[];
+}
+
+/**
+ * The TeX packages to load for a user setting (PI_BETTER_RENDER_TEX_PACKAGES
+ * in pi; the plugin's `texPackages` option in Claude Code). Names are
+ * separated by commas or spaces. Plain names choose the list; names with a
+ * leading `-` take packages away, from that list or, when no plain name is
+ * given, from the default. Empty: every bundled package. `base` and
+ * `configmacros` (which defines MACROS) are always loaded.
+ *
+ *   "base,ams,mathtools"   these three (and configmacros)
+ *   "-physics"             the default without physics
+ */
+export function resolveTexPackages(setting: string | undefined, available: readonly string[]): TexPackages {
+	const unknown: string[] = [];
+	const chosen: string[] = [];
+	const removed = new Set<string>();
+	for (const token of (setting ?? "").split(/[\s,]+/)) {
+		const name = token.replace(/^[-+]/, "").trim().toLowerCase();
+		if (!name) continue;
+		if (!available.includes(name)) {
+			if (!unknown.includes(name)) unknown.push(name);
+		} else if (token.startsWith("-")) removed.add(name);
+		else chosen.push(name);
+	}
+	const list = chosen.length > 0 ? [...REQUIRED_PACKAGES, ...chosen] : [...available];
+	const kept = list.filter((n) => REQUIRED_PACKAGES.includes(n) || !removed.has(n));
+	return { packages: kept.filter((n, i) => kept.indexOf(n) === i), unknown };
+}
+
+let texPackages: TexPackages | undefined;
+
+/** The TeX packages MathJax loaded (undefined until it has). */
+export function mathjaxPackages(): TexPackages | undefined {
+	return texPackages;
+}
+
+/** One line for a status command: which TeX packages are loaded and which names were not found. */
+export function texPackagesStatus(): string {
+	if (!texPackages) return "not loaded";
+	const available: string[] = library?.packages ?? [];
+	const all = texPackages.packages.length === available.length;
+	const missing = available.filter((n) => !texPackages!.packages.includes(n));
+	let text = all ? `all ${available.length} bundled` : missing.length <= 3 ? `all but ${missing.join(", ")}` : texPackages.packages.join(", ");
+	if (texPackages.unknown.length > 0) text += ` (unknown, ignored: ${texPackages.unknown.join(", ")})`;
+	return text;
+}
 
 /**
  * A tagged display is a 100%-wide SVG (the tag sits at the right margin), which
@@ -108,12 +171,13 @@ let library: any;
 function createEngine(): Engine {
 	if (!backend) throw new Error("no math backend installed");
 	library = backend.loadLibrary();
-	const { mathjax, liteAdaptor, RegisterHTMLHandler, TeX, SVG, MathJaxNewcmFont, packages: PACKAGES } = library;
+	const { mathjax, liteAdaptor, RegisterHTMLHandler, TeX, SVG, MathJaxNewcmFont, packages: available } = library;
+	const packages = resolveTexPackages(backend.texPackages?.(), available);
 
 	const adaptor = liteAdaptor({ cjkCharWidth: 1, unknownCharWidth: 0.6, unknownCharHeight: 0.8 });
 	RegisterHTMLHandler(adaptor);
 	const input = new TeX({
-		packages: PACKAGES,
+		packages: packages.packages,
 		macros: MACROS,
 		maxBuffer: 20_000,
 		maxMacros: 1_000,
@@ -128,6 +192,7 @@ function createEngine(): Engine {
 	// surrounding font's x-height equal to the math font's makes MathJax draw it at 1em too, instead
 	// of scaling it to a 0.5em x-height, which left a gap after it.
 	const metrics = { em: 16, ex: 16 * output.font.params.x_height };
+	texPackages = packages;
 	return {
 		toSvg(tex, display) {
 			input.reset?.();
@@ -221,6 +286,11 @@ export async function prepareSvg(tex: string, display: boolean): Promise<void> {
 	} catch {
 		// cached as a MathError by svgFor
 	}
+}
+
+/** The SVG MathJax makes for a formula (throws a MathError like `rasterize`). */
+export function formulaSvg(tex: string, display: boolean): string {
+	return svgFor(tex, display).svg;
 }
 
 /** Validate a formula without rasterizing it. */

@@ -14,7 +14,7 @@ import { textFontStatus } from "./cjk-font.ts";
 import { installCopyHook, type SelectionHost } from "./copy.ts";
 import { createMathRenderer, mathStats, clearFormulaCache } from "./formula.ts";
 import { deleteImages, forgetImages, imageMode, installFrameHook } from "./kitty.ts";
-import { loadMathJax, mathjaxBundled, mathjaxError, mathjaxReady } from "../core/math/mathjax.ts";
+import { loadMathJax, mathjaxBundled, mathjaxError, mathjaxReady, texPackagesStatus } from "../core/math/mathjax.ts";
 import { detectTexBackend } from "./tex-backend.ts";
 import { applyPatch, removePatch } from "./patch.ts";
 import { clearLexCache } from "../core/render/lexer.ts";
@@ -127,6 +127,7 @@ function statusText(): string {
 	return [
 		`rich markdown: ${state.enabled ? "on" : "off"}   math: ${state.math}   line numbers: ${state.lineNumbers ? "on" : "off"}   mermaid: ${state.mermaid ? "on" : "off"}`,
 		`math engine: ${mathjaxReady() ? `MathJax${mathjaxBundled() ? " (bundled)" : ""} + resvg` : mathjaxError() ? `unavailable (${mathjaxError()})` : "loading…"}`,
+		`TeX packages: ${texPackagesStatus()}`,
 		`TeX fallback: ${tex ? tex.name : "none"}   images: ${imageStatus()}`,
 		`text fonts: ${textFontStatus()}`,
 		`mermaid renderer: ${mermaidStatus()}`,

@@ -10,7 +10,7 @@
  */
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import library from "../core/math/mathjax-lib.cjs";
-import { loadMathJaxSync, MathError, mathjaxError, mathjaxReady, setMathBackend } from "../core/math/mathjax.ts";
+import { loadMathJaxSync, MathError, mathjaxError, mathjaxReady, setMathBackend, texPackagesStatus } from "../core/math/mathjax.ts";
 import { createElementMathRenderer, DEFAULT_CELL, type ElementMathRenderer } from "./math.ts";
 import { planMessage, type MessagePlan } from "./message.ts";
 
@@ -24,6 +24,8 @@ export interface Host {
 	wasm(): Promise<WebAssembly.Module>;
 	/** Arguments of MathJax's `dynamicSetup` for one glyph file (`latin`, `arrows`, …). */
 	readGlyphs(name: string): Promise<unknown[]>;
+	/** The TeX package setting (see resolveTexPackages), read when MathJax loads. */
+	texPackages?: string;
 }
 
 const DYNAMIC = /dynamic\/([\w.-]+?)(?:\.js)?$/;
@@ -40,6 +42,7 @@ library.mathjax.asyncLoad = async (name: string) => {
 
 setMathBackend({
 	loadLibrary: () => library,
+	texPackages: () => host?.texPackages,
 	rasterizeSvg(svg) {
 		// No text fonts in the sandbox: a formula with <text> (CJK in \text{…}) keeps its text form.
 		if (svg.includes("<text")) throw new MathError("formula needs a text font");
@@ -65,6 +68,8 @@ export function start(next: Host): Promise<boolean> {
 	})();
 	return starting;
 }
+
+export { texPackagesStatus };
 
 export function engineStatus(): string {
 	if (mathjaxReady()) return "MathJax + resvg-wasm";

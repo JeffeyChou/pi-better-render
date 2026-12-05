@@ -28,10 +28,16 @@ Then start a new session, or run `/reload-plugins`.
 - Formulas are MathJax 4, rasterized by resvg-wasm and shown with Claude Code's `Image` element in
   Ghostty and kitty. In other terminals, and inside tmux, they are a Unicode approximation.
 - A block is drawn once it is complete; formulas do not appear while it streams.
-- `/better-render` reports the terminal, the math engine and the formula color in use.
+- `/better-render` reports the terminal, the math engine, the TeX packages and the formula color in
+  use.
 
 Options (`/plugin` → better-render → configure): `images` (`auto`, `on`, `off`), `cellAspect`
-(cell height / width of your terminal font, default 2.1) and `formulaColor` (`#rrggbb`).
+(cell height / width of your terminal font, default 2.1), `formulaColor` (`#rrggbb`) and
+`texPackages`, the MathJax TeX packages to load: a list such as `ams,mathtools,boldsymbol`, or
+`-physics` to drop one from the default; empty uses `PI_BETTER_RENDER_TEX_PACKAGES` if set, else all
+bundled packages. See
+[TeX packages](https://github.com/JeffeyChou/pi-better-render#tex-packages); restart Claude Code
+after changing it.
 
 ## Contents
 

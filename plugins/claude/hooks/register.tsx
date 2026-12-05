@@ -19,6 +19,7 @@ import {
   MATH_COLORS,
   renderText,
   start,
+  texPackagesStatus,
   themeAppearance,
   visibleWidth,
   type Part,
@@ -33,6 +34,7 @@ interface Settings {
   images: boolean
   mathColor: string
   cellAspect: number
+  texPackages: string | undefined
   why: string
 }
 
@@ -98,17 +100,23 @@ async function readSettings($: EngineInterface, options: Record<string, unknown>
     typeof options.cellAspect === 'number' && options.cellAspect >= 1.2 && options.cellAspect <= 4
       ? options.cellAspect
       : 2.1
-  return { images, mathColor: color, cellAspect: aspect, why }
+  // The TeX packages: the plugin option, else the variable pi reads (so one setting serves both).
+  const texPackages =
+    typeof options.texPackages === 'string' && options.texPackages.trim()
+      ? options.texPackages
+      : await $.env.get('PI_BETTER_RENDER_TEX_PACKAGES')
+  return { images, mathColor: color, cellAspect: aspect, texPackages, why }
 }
 
 let settings: Promise<Settings> | undefined
 let lastError: string | undefined
 
-function ensureEngine($: EngineInterface): Promise<boolean> {
+function ensureEngine($: EngineInterface, s: Settings): Promise<boolean> {
   return start({
     wasm: () => $.wasm.compile('../lib/resvg.wasm'),
     readGlyphs: async (name: string) =>
       JSON.parse(await $.fs.read(`${$.plugin.root}/lib/glyphs/${name}.json`)) as unknown[],
+    texPackages: s.texPackages,
   })
 }
 
@@ -126,7 +134,7 @@ export const register: Register = (on, options) => {
     const s = await (settings ??= readSettings($, options))
     let engine: string
     try {
-      await ensureEngine($)
+      await ensureEngine($, s)
       engine = engineStatus()
     } catch (error) {
       engine = `unavailable (${String(error)})`
@@ -135,6 +143,7 @@ export const register: Register = (on, options) => {
       text: [
         `better-render: formulas ${s.images ? 'as images' : 'as text'} (${s.why}); tables and formulas drawn by the pi-better-render core`,
         `math engine: ${engine}`,
+        `TeX packages: ${texPackagesStatus()}`,
         `formula color: ${s.mathColor}   cell aspect: ${s.cellAspect}`,
         lastError ? `last error: ${lastError}` : 'last error: none',
       ].join('\n'),
@@ -147,7 +156,7 @@ export const register: Register = (on, options) => {
     if (!columns) return next(e)
     try {
       const s = await (settings ??= readSettings($, options))
-      await ensureEngine($)
+      await ensureEngine($, s)
       const plan = await renderText(e.props.text, {
         width: Math.max(20, columns - GUTTER),
         images: s.images,
