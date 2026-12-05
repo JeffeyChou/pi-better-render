@@ -26,6 +26,12 @@
       "title": "Formula color",
       "description": "A #rrggbb color for formulas. Empty: white or black by Claude's theme.",
       "default": ""
+    },
+    "texPackages": {
+      "type": "string",
+      "title": "TeX packages",
+      "description": "MathJax TeX packages to load, separated by commas: a list such as base,ams,mathtools, or -name to drop one from the default (-physics). Empty: all bundled packages, or PI_BETTER_RENDER_TEX_PACKAGES if set. Takes effect when Claude Code restarts.",
+      "default": ""
     }
   }
 }

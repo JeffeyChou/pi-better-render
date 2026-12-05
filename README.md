@@ -5,7 +5,8 @@ LaTeX formulas are rendered as the answer streams in. Formulas are real images i
 Kitty graphics protocol. Ghostty, kitty and WezTerm are tested; Warp is detected but not tested yet.
 
 The same renderer also runs in [Claude Code](#claude-code), as a plugin: formulas as images and
-aligned CJK tables in its replies, in the `claude` you already start.
+aligned CJK tables in its replies, in the `claude` you already start. Codex and the Antigravity CLI
+are [not supported yet](#codex-and-the-antigravity-cli).
 
 ![Streaming Markdown, tables, code and formulas in Ghostty](assets/demo.gif)
 
@@ -21,6 +22,18 @@ aligned CJK tables in its replies, in the `claude` you already start.
   light and dark backgrounds. Formulas stay in the scrollback after pi exits.
 - **Copy as Markdown.** Selecting an answer copies each formula as its LaTeX source, so pasted text
   is working Markdown again.
+
+## Supported hosts
+
+| Host | Status | Installs as | While streaming | Formula images |
+|---|---|---|---|---|
+| [pi](https://pi.dev) | ✅ Supported, every feature below | pi extension (`pi install npm:pi-better-render`) | ✅ Markdown and formulas on every delta | Ghostty, kitty, WezTerm; Warp detected, not tested |
+| [Claude Code](#claude-code) 2.1.330+ | ✅ Supported: formulas and tables | Plugin from this repository's marketplace | ❌ Each text block once it is complete | Ghostty, kitty (not inside tmux) |
+| [Codex](#codex-and-the-antigravity-cli) (`codex`) | ❌ Not supported yet | – | – | – |
+| [Antigravity CLI](#codex-and-the-antigravity-cli) (`agy`) | ❌ Not supported yet | – | – | – |
+
+Without terminal images, every supported host shows formulas as a readable Unicode approximation.
+Neither changes the stored reply or what the model reads.
 
 ## Compared with other pi extensions
 
@@ -79,13 +92,43 @@ npx better-render doctor
 - **Tables:** rounded borders, column alignment and correct CJK widths. Narrow terminals shrink the
   columns, then show cards.
 - **Math:** `$…$`, `\(…\)`, `$$…$$`, `\[…\]` and the AMS environments, typeset by MathJax 4 with AMS,
-  mathtools, physics, mhchem, braket, cancel, bbm and more. Formulas take the theme's text color, in
+  mathtools, physics, mhchem, braket, cancel, bbm and more ([which packages](#tex-packages) is
+  configurable). Formulas take the theme's text color, in
   light and dark terminals. `\text{中文}` uses a system CJK font, or downloads Noto Sans SC/KR once
   (checked against a pinned SHA-256). Formulas MathJax rejects go to a local `latex`+`dvipng` or
   `tectonic` when one is installed. Without terminal images, formulas use pi's Unicode approximation.
 - **Mermaid:** flowchart, sequence, state, class and ER diagrams as box drawings. The renderer
   (about 11 MB) is downloaded into `~/.pi/agent/better-render/deps` on the first diagram; until then,
   and for other diagram types, the block stays as code.
+
+## TeX packages
+
+MathJax loads 33 TeX packages by default: `base`, `action`, `ams`, `amscd`, `bbm`, `bboldx`, `bbox`,
+`begingroup`, `boldsymbol`, `braket`, `bussproofs`, `cancel`, `cases`, `centernot`, `color`,
+`colortbl`, `configmacros`, `dsfont`, `empheq`, `enclose`, `extpfeil`, `gensymb`, `mathtools`,
+`mhchem`, `newcommand`, `physics`, `tagformat`, `textcomp`, `textmacros`, `unicode`, `units`,
+`upgreek` and `verb`.
+
+`PI_BETTER_RENDER_TEX_PACKAGES` changes the list (in Claude Code, also the plugin's `texPackages`
+option). Separate names with commas or spaces:
+
+```sh
+PI_BETTER_RENDER_TEX_PACKAGES=-physics pi                         # the default without physics
+PI_BETTER_RENDER_TEX_PACKAGES=ams,mathtools,boldsymbol,mhchem pi  # only these
+```
+
+- A name with a leading `-` drops that package: from the default, or from the list given with it.
+- Plain names replace the default with just those packages.
+- `base` and `configmacros` are always loaded; `configmacros` carries the renderer's own macros
+  (`\bm`, `\llbracket`, `\rrbracket`, `\div`). `\bm` also needs `boldsymbol`.
+- Names that are not in the bundle are ignored, and `/better-render status` lists them.
+- MathJax reads the setting once, when it loads, so restart pi (or Claude Code) after changing it.
+
+`\div` is always the division sign (a ÷ b), as in LaTeX, although the `physics` package redefines it
+as the divergence ∇·; write `\divergence` for that
+([#12](https://github.com/JeffeyChou/pi-better-render/issues/12)). `physics` also prints `\Re` and
+`\Im` as the operators Re and Im. Drop it (`-physics`) to get LaTeX's ℜ and ℑ, or when you never use
+its commands (`\qty`, `\dv`, `\pdv`, `\abs`, `\norm`, …).
 
 ## Copying
 
@@ -122,7 +165,7 @@ if the terminal also supports Unicode placeholders.
 
 | Argument | Effect |
 |---|---|
-| `status` | Renderer state, math engine, cache hit rates and formula timings |
+| `status` | Renderer state, math engine, TeX packages, cache hit rates and formula timings |
 | `on` / `off` | Rich rendering, or pi's built-in Markdown |
 | `math:streaming` / `math:final` / `math:off` | Formulas become images while streaming, after the message ends, or never |
 | `lines` | Toggle line numbers in code blocks |
@@ -134,6 +177,7 @@ Environment variables:
 | Variable | Effect |
 |---|---|
 | `PI_BETTER_RENDER_IMAGES=placeholder\|direct\|off` | Override terminal detection |
+| `PI_BETTER_RENDER_TEX_PACKAGES=…` | Which MathJax TeX packages to load ([TeX packages](#tex-packages)) |
 | `PI_BETTER_RENDER_TEX=off\|latex\|tectonic` | Pick the TeX fallback |
 | `PI_BETTER_RENDER_MERMAID_INSTALL=0` | Never download the Mermaid renderer |
 | `PI_BETTER_RENDER_FONT_DOWNLOAD=0` | Never download a CJK font |
@@ -165,9 +209,44 @@ Claude Code 2.1.330 or later; start a new session, or run `/reload-plugins`, aft
   inside tmux, formulas are a readable Unicode approximation and tables stay aligned. Formulas with
   CJK in `\text{…}` also stay text, since the plugin has no text fonts.
 
-`/better-render` shows how the plugin draws in the current terminal. Options, in `/plugin` →
-better-render → configure: `images` (`auto`, `on`, `off`), `cellAspect` (your font's cell height
-divided by its width, 2.1 by default) and `formulaColor` (white or black by Claude's theme unless set).
+`/better-render` shows how the plugin draws in the current terminal: images or text and why, the
+math engine, the TeX packages, the formula color and the last error. Options, in `/plugin` →
+better-render → configure:
+
+| Option | Effect |
+|---|---|
+| `images` | `auto` (images in Ghostty and kitty), `on` or `off` |
+| `cellAspect` | Your font's cell height divided by its width, 2.1 by default; raise it if formulas look squashed |
+| `formulaColor` | A `#rrggbb` color; empty: white or black by Claude's theme |
+| `texPackages` | The [TeX packages](#tex-packages) setting; empty: `PI_BETTER_RENDER_TEX_PACKAGES` if set, else all bundled packages |
+
+Compared with pi, the plugin draws only what Claude Code lets a plugin draw:
+
+| | pi | Claude Code |
+|---|---|---|
+| What is rendered | The whole reply: Markdown, code, tables, formulas, Mermaid | Text blocks with formulas or tables; the rest stays Claude Code's Markdown |
+| When | While the reply streams | Once each text block is complete |
+| Formula images | Ghostty, kitty, WezTerm, Warp (untested) | Ghostty, kitty; not inside tmux |
+| `\text{中文}` in formulas | System CJK font or Noto Sans SC/KR | Stays text (no fonts in the plugin sandbox) |
+| Formulas MathJax rejects | Local `latex`+`dvipng` or `tectonic`, when installed | Unicode approximation |
+| Mermaid, code copy buttons, copying formulas as LaTeX | ✅ | ❌ |
+| Settings | Environment variables and `/better-render` arguments | Plugin options; `PI_BETTER_RENDER_TEX_PACKAGES` as well |
+
+## Codex and the Antigravity CLI
+
+Neither host is supported yet. Both adapters above work by replacing how a reply is drawn in the
+terminal: pi's Markdown component, Claude Code's `AssistantMessage` render hook. Codex and the
+Antigravity CLI have no such extension point:
+
+- **Codex** (`codex`, checked with 0.171.0): plugins add skills, MCP servers, apps and hooks, none
+  of them about display, and the only TUI extension is the status line.
+- **Antigravity CLI** (`agy`, checked with 1.5.15): plugins add skills, subagents, MCP servers and
+  hooks, none of them about display; UI sidecars show in the browser or the IDE, not the terminal.
+
+`npx better-render doctor` lists both with the version it finds and this reason, and
+`better-render install --target codex|agy` refuses without changing anything. Support will be
+rechecked when either host adds a way to change how replies are drawn; an issue pointing to one is
+welcome.
 
 ## How it works
 
@@ -216,6 +295,14 @@ sources, and CI checks that it matches. `npm publish` runs the typecheck and tes
 ## Changelog
 
 ### Unreleased
+
+- `\div` is the division sign again; the bundled `physics` package had turned it into ∇·
+  ([#12](https://github.com/JeffeyChou/pi-better-render/issues/12)). `\divergence` still gives ∇·.
+- `PI_BETTER_RENDER_TEX_PACKAGES` (and the Claude Code plugin's `texPackages` option) chooses the
+  MathJax TeX packages: a list, or `-name` to drop one from the default. `/better-render status`
+  shows the packages in use.
+- README: a supported-hosts table, what the Claude Code plugin does and does not draw compared with
+  pi, and why Codex and the Antigravity CLI are not supported yet.
 
 - Claude Code plugin (`plugins/claude`), installed from this repository's marketplace: formulas as
   images in Ghostty and kitty and aligned CJK tables in Claude Code replies, display only.

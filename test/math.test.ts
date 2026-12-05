@@ -6,7 +6,7 @@ import { setCapabilities, setCellDimensions, visibleWidth } from "@earendil-work
 import { configureTextFonts } from "../src/pi/cjk-font.ts";
 import { createMathRenderer } from "../src/pi/formula.ts";
 import { deleteImages, installFrameHook, placeholderRows, prepareFrame, registerImage, setKittyWriter, transmitSequence } from "../src/pi/kitty.ts";
-import { loadMathJaxSync, MathError, rasterize } from "../src/core/math/mathjax.ts";
+import { formulaSvg, loadMathJaxSync, MathError, mathjaxPackages, rasterize, resolveTexPackages } from "../src/core/math/mathjax.ts";
 import { renderMarkdown } from "../src/pi/rich-markdown.ts";
 import { containsRenderArtifacts, sanitizeMessages, stripRenderArtifacts } from "../src/pi/sanitize.ts";
 import { plainStyle } from "../src/core/style.ts";
@@ -38,6 +38,32 @@ test("MathJax 4 packages, font extensions, extra macros and single tags typeset"
 	for (const tex of ["\\dv{f}{x}+\\pdv{f}{y}+\\norm{v}", "\\ce{2H2 + O2 -> 2H2O}", "\\mathbbm{1}\\mathds{1}", "\\bm{x}\\llbracket A\\rrbracket", "\\qty{3}{m}", "E=mc^2\\tag{1}", "\\text{中文} x"]) {
 		assert.doesNotThrow(() => rasterize({ ...base, tex, display: true, maxRows: 24 }), tex);
 	}
+});
+
+/** The characters MathJax drew, as hex code points (`data-c` of each glyph). */
+const glyphs = (tex: string) => [...formulaSvg(tex, false).matchAll(/data-c="([0-9A-F]+)"/g)].map((m) => m[1]);
+
+test("\\div is the division sign although physics is loaded; \\divergence keeps nabla-dot (#12)", () => {
+	assert.ok(mathjaxPackages()?.packages.includes("physics"));
+	assert.deepEqual(glyphs("a \\div b"), ["1D44E", "F7", "1D44F"]);
+	assert.deepEqual(glyphs("6 \\div 3 = 2").filter((c) => c === "F7"), ["F7"]);
+	assert.deepEqual(glyphs("\\divergence{E}").slice(0, 2), ["1D6C1", "22C5"]);
+	assert.deepEqual(glyphs("\\divisionsymbol"), ["F7"]);
+});
+
+test("the TeX package setting: a list, removals, required packages and unknown names", () => {
+	const all = ["base", "ams", "configmacros", "mathtools", "physics", "upgreek"];
+	assert.deepEqual(resolveTexPackages(undefined, all), { packages: all, unknown: [] });
+	assert.deepEqual(resolveTexPackages("  ", all), { packages: all, unknown: [] });
+	assert.deepEqual(resolveTexPackages("base,ams,mathtools", all).packages, ["base", "configmacros", "ams", "mathtools"]);
+	assert.deepEqual(resolveTexPackages("ams mathtools", all).packages, ["base", "configmacros", "ams", "mathtools"]);
+	assert.deepEqual(resolveTexPackages("-physics", all).packages, ["base", "ams", "configmacros", "mathtools", "upgreek"]);
+	assert.deepEqual(resolveTexPackages("ams,physics,-physics", all).packages, ["base", "configmacros", "ams"]);
+	assert.deepEqual(resolveTexPackages("-base,-configmacros,-ams", all).packages, ["base", "configmacros", "mathtools", "physics", "upgreek"]);
+	assert.deepEqual(resolveTexPackages("AMS, Physics, ams", all).packages, ["base", "configmacros", "ams", "physics"]);
+	assert.deepEqual(resolveTexPackages("ams,html,-noerrors,html", all), { packages: ["base", "configmacros", "ams"], unknown: ["html", "noerrors"] });
+	// Only unknown names: nothing chosen, so the default stays.
+	assert.deepEqual(resolveTexPackages("html", all), { packages: all, unknown: ["html"] });
 });
 
 test("inline formulas fit in exactly one row", () => {

@@ -145,3 +145,20 @@ test('a summary block is left to Claude Code', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
   await ui.unmount()
 })
+
+test('PI_BETTER_RENDER_TEX_PACKAGES chooses the TeX packages; \\div is the division sign either way', async ($, on) => {
+  mock.env(on, { TERM_PROGRAM: 'ghostty', PI_BETTER_RENDER_TEX_PACKAGES: '-physics' })
+  answerSettings(on, 'dark')
+  // Without physics, \qty is unknown and stays text; \div typesets.
+  const ui = await mountReply($, 'Here $a \\div b$ and $\\qty{3}{m}$.')
+  const images = await ui.findAll({ type: 'Image' })
+  expect(images.map(i => (i.props as { alt: string }).alt)).toEqual(['a ÷ b'])
+  await ui.unmount()
+  const status = await $.command.run({
+    command: 'better-render',
+    args: '',
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 80 },
+  })
+  expect(JSON.stringify(status)).toContain('TeX packages: all but physics')
+})
