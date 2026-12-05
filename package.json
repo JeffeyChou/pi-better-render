@@ -1,6 +1,6 @@
 {
   "name": "pi-better-render",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Streaming-first rich Markdown, code and math rendering for the pi TUI, with formula images in Kitty graphics terminals (display only; never touches the LLM context).",
   "keywords": [
     "pi-package",
