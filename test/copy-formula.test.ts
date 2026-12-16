@@ -93,6 +93,53 @@ test("the hook reads selections in a scroll view from its content lines", () => 
 	assert.equal(tui.getActiveSelectionText(), " a $C_\\ell^*$ b");
 });
 
+test("formulas copy as Markdown when another extension has cleaned chrome out of the selection", () => {
+	// A framed reply as pi-tidy draws it, before and after its clean-copy strips the
+	// frame: the placeholder cells are content, so they survive the cleaning, while
+	// the rows around them no longer equal the raw ones (the strict check fails).
+	const display = placeholderRows(DISPLAY, 12, 3);
+	const cells = placeholderRows(INLINE, 6, 1)[0]!;
+	const raw = [
+		"╭──── reply ─────╮",
+		"│ Use the objective: │",
+		...display.map((row) => `│    ${row}    │`),
+		`│ term ${cells} here │`,
+		"╰─────────────────╯",
+	];
+	const cleaned = stripTerminalSequences(["Use the objective:", ...display.map((row) => `  ${row}`), `term ${cells} here`].join("\n"));
+	const tui = host(raw);
+	tui.getActiveSelectionText = () => cleaned;
+	installCopyHook(tui);
+	assert.equal(
+		tui.getActiveSelectionText(),
+		["Use the objective:", "$$", "L = \\sum_{\\ell=4}^{9} C_\\ell^2,", "$$", "term $C_\\ell^*$ here"].join("\n"),
+	);
+});
+
+test("cleaned selections with a wrapped inline formula or unknown cells keep their shape", () => {
+	// An inline formula wrapped over two rows, cleaned like a rail (leading border gone).
+	const [cells] = placeholderRows(INLINE, 6, 1);
+	const open = cells!.slice(0, cells!.indexOf("\u{10EEEE}"));
+	const all = [...cells!.slice(open.length).matchAll(/\u{10EEEE}[^\u{10EEEE}\x1b]*/gu)].map((m) => m[0]);
+	const head = `${open}${all.slice(0, 4).join("")}\x1b[39m`;
+	const tail = `${open}${all.slice(4).join("")}\x1b[39m`;
+	const raw = [`│ the term ${head}`, `│ ${tail} sits here`];
+	const cleaned = stripTerminalSequences(["the term " + head, tail + " sits here"].join("\n"));
+	const tui = host(raw);
+	tui.getActiveSelectionText = () => cleaned;
+	installCopyHook(tui);
+	assert.equal(tui.getActiveSelectionText(), "the term $C_\\ell^*$\n sits here");
+
+	// Placeholders of unknown images keep their cells, as in the strict path.
+	const [unknown] = placeholderRows(UNKNOWN, 2, 1);
+	const rawUnknown = [`│ x ${unknown} y │`];
+	const cleanedUnknown = stripTerminalSequences(`x ${unknown} y`);
+	const other = host(rawUnknown);
+	other.getActiveSelectionText = () => cleanedUnknown;
+	installCopyHook(other);
+	assert.equal(other.getActiveSelectionText(), cleanedUnknown);
+});
+
 test("end to end: rendered formulas copy back as the Markdown they came from", () => {
 	loadMathJaxSync();
 	setKittyWriter(undefined);
