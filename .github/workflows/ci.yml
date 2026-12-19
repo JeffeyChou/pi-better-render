@@ -3,7 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   core-and-pi:
@@ -41,3 +45,46 @@ jobs:
         run: claude plugin test plugins/claude
       - name: Install from the marketplace into an empty configuration
         run: node tools/verify-claude-install.mjs
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [core-and-pi, claude-plugin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the tag against the pi package version
+        run: |
+          expected="v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "::error::Expected $expected from package.json, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+      # Both generated bundles are tracked and checked by core-and-pi.
+      - name: Pack the pi extension, installer and Claude Code marketplace
+        run: |
+          mkdir dist
+          npm pack --ignore-scripts --pack-destination dist
+          npm pack ./packages/better-render --ignore-scripts --pack-destination dist
+          git archive --format=zip --output="dist/better-render-claude-$GITHUB_REF_NAME.zip" \
+            HEAD .claude-plugin plugins/claude LICENSE
+          cd dist
+          sha256sum *.tgz *.zip > SHA256SUMS
+      - name: Publish on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=".github/releases/$GITHUB_REF_NAME.md"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null; then
+            gh release upload "$GITHUB_REF_NAME" dist/*
+          elif [[ -f "$notes" ]]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+          fi
