@@ -171,3 +171,43 @@ test("end to end: rendered formulas copy back as the Markdown they came from", (
 	assert.ok(copied.includes("\\begin{align}\na &= b \\\\\nc &= d\n\\end{align}"), copied);
 	assert.equal(copied.split("$$").length - 1, 2, "the display formula is copied once");
 });
+
+test("a cleaned selection preserves every row of an unknown image", () => {
+	const rows = placeholderRows(UNKNOWN, 3, 3);
+	const tui = host(rows.map((row) => `│ ${row} │`));
+	const cleaned = stripTerminalSequences(rows.join("\n"));
+	tui.getActiveSelectionText = () => cleaned;
+	installCopyHook(tui);
+	assert.equal(tui.getActiveSelectionText(), cleaned);
+});
+
+test("extra placeholder groups in a cleaned selection must not receive the wrong formula", () => {
+	const formula = placeholderRows(INLINE, 6, 1)[0]!;
+	const other = placeholderRows(UNKNOWN, 2, 1)[0]!;
+	const tui = host([`│ ${formula} │`]);
+	const cleaned = stripTerminalSequences(`${other} ${formula}`);
+	tui.getActiveSelectionText = () => cleaned;
+	installCopyHook(tui);
+	assert.equal(tui.getActiveSelectionText(), cleaned);
+});
+
+test("cleaned selections with missing or reordered cells keep the host's text", () => {
+	const formula = placeholderRows(INLINE, 6, 1)[0]!;
+	const other = placeholderRows(UNKNOWN, 2, 1)[0]!;
+	for (const changed of [formula, `${other} ${formula}`]) {
+		const tui = host([`│ ${formula} ${other} │`]);
+		const cleaned = stripTerminalSequences(changed);
+		tui.getActiveSelectionText = () => cleaned;
+		installCopyHook(tui);
+		assert.equal(tui.getActiveSelectionText(), cleaned);
+	}
+});
+
+test("cleaned selections keep unknown image rows alongside a known formula", () => {
+	const rows = placeholderRows(UNKNOWN, 3, 3);
+	const formula = placeholderRows(INLINE, 6, 1)[0]!;
+	const tui = host([...rows, formula].map((row) => `│ ${row} │`));
+	tui.getActiveSelectionText = () => stripTerminalSequences([...rows, formula].join("\n"));
+	installCopyHook(tui);
+	assert.equal(tui.getActiveSelectionText(), stripTerminalSequences([...rows, "$C_\\ell^*$"].join("\n")));
+});

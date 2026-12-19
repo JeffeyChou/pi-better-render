@@ -41,7 +41,8 @@ export function forgetFormulaSources(): void {
 
 /** Consecutive placeholder cells of one image row. */
 interface Run {
-	id: number;
+	/** Image IDs are carried by foreground colors, which plain selections lack. */
+	id: number | undefined;
 	row: number;
 	start: number;
 	end: number;
@@ -77,11 +78,6 @@ function splitLine(line: string): (string | Run)[] {
 			}
 			const cell = line.slice(i, j);
 			i = j;
-			if (fg === undefined) {
-				run = undefined;
-				text += cell;
-				continue;
-			}
 			const row = marks[0] ?? 0;
 			const column = marks[1] ?? (run && run.row === row ? run.end + 1 : 0);
 			if (run && run.id === fg && run.row === row && run.end + 1 === column) {
@@ -113,6 +109,10 @@ function splitLine(line: string): (string | Run)[] {
  * they are.
  */
 export function selectionWithFormulas(lines: string[]): string {
+	return copySelection(lines.map(splitLine));
+}
+
+function copySelection(lines: (string | Run)[][]): string {
 	const last = new Map<number, { line: number; row: number; end: number }>();
 	const out: string[] = [];
 	lines.forEach((line, index) => {
@@ -120,20 +120,20 @@ export function selectionWithFormulas(lines: string[]): string {
 		let onlyFormulas = true;
 		let copied = 0;
 		let skipped = 0;
-		for (const piece of splitLine(line)) {
+		for (const piece of line) {
 			if (typeof piece === "string") {
 				text += piece;
 				if (piece.trim()) onlyFormulas = false;
 				continue;
 			}
-			const source = sources.get(piece.id);
-			const previous = last.get(piece.id);
-			last.set(piece.id, { line: index, row: piece.row, end: piece.end });
-			if (!source) {
+			const source = piece.id === undefined ? undefined : sources.get(piece.id);
+			if (!source || piece.id === undefined) {
 				text += piece.text;
 				onlyFormulas = false;
 				continue;
 			}
+			const previous = last.get(piece.id);
+			last.set(piece.id, { line: index, row: piece.row, end: piece.end });
 			const continues =
 				previous !== undefined &&
 				previous.line === index - 1 &&
@@ -154,134 +154,25 @@ export function selectionWithFormulas(lines: string[]): string {
 }
 
 /**
- * Formula groups in a raw selection, in the order their cells appear: the
- * Markdown source of each formula's first row (undefined for an image whose
- * source is unknown). Same continuation rule as `selectionWithFormulas`.
- */
-function orderedFormulaGroups(lines: string[]): Array<FormulaSource | undefined> {
-	const last = new Map<number, { line: number; row: number; end: number }>();
-	const groups: Array<FormulaSource | undefined> = [];
-	lines.forEach((line, index) => {
-		for (const piece of splitLine(line)) {
-			if (typeof piece === "string") continue;
-			const previous = last.get(piece.id);
-			last.set(piece.id, { line: index, row: piece.row, end: piece.end });
-			const continues =
-				previous !== undefined &&
-				previous.line === index - 1 &&
-				(piece.row === previous.row + 1 || (piece.row === previous.row && piece.start === previous.end + 1));
-			if (!continues) groups.push(sources.get(piece.id));
-		}
-	});
-	return groups;
-}
-
-interface PlaceholderRun {
-	/** Index in the line of the first cell and one past the last cell. */
-	from: number;
-	to: number;
-	row: number;
-	start: number;
-	end: number;
-}
-
-/** Placeholder cells in a line of plain text, grouped into contiguous runs of one image row. */
-function placeholderRuns(line: string): PlaceholderRun[] {
-	const runs: PlaceholderRun[] = [];
-	let run: PlaceholderRun | undefined;
-	let i = 0;
-	while (i < line.length) {
-		const ch = line.charCodeAt(i);
-		if (ch === 0x1b) {
-			const end = escapeEnd(line, i);
-			if (end < 0) break;
-			i = end;
-			continue;
-		}
-		if (!line.startsWith(PLACEHOLDER, i)) {
-			const cp = line.codePointAt(i)!;
-			i += cp > 0xffff ? 2 : 1;
-			run = undefined;
-			continue;
-		}
-		let j = i + PLACEHOLDER.length;
-		const marks: number[] = [];
-		while (j < line.length && marks.length < 3) {
-			const cp = line.codePointAt(j)!;
-			const index = diacriticIndex(cp);
-			if (index === undefined) break;
-			marks.push(index);
-			j += cp > 0xffff ? 2 : 1;
-		}
-		const row = marks[0] ?? run?.row ?? 0;
-		const col = marks[1] ?? (run && run.row === row ? run.end + 1 : 0);
-		if (run && run.row === row && run.end + 1 === col) {
-			run.end = col;
-			run.to = j;
-		} else {
-			run = { from: i, to: j, row, start: col, end: col };
-			runs.push(run);
-		}
-		i = j;
-	}
-	return runs;
-}
-
-/**
- * The formula images of raw `lines` substituted into `piText`, a version of
- * the same selection that another extension rewrote. pi-tidy's clean-copy, for
- * one, strips frame and rail chrome from the rows; its text keeps the
- * placeholder cells (they are content) but no longer equals the raw rows, so
- * the strict path gives up. Its edits only remove characters around the cells,
- * so the groups still line up in order. Undefined when they do not.
+ * pi-tidy can strip frame borders and entire border rows before we see the
+ * selection. Keep its text and restore the image IDs from the rendered rows
+ * only if every placeholder run (including row and column marks) still matches
+ * in order. The same copy logic then handles wrapping and unknown images.
  */
 function formulasInRewrittenText(rawLines: string[], piText: string): string | undefined {
-	const groups = orderedFormulaGroups(rawLines);
-	const lines = piText.split("\n");
+	const runs = rawLines.flatMap(splitLine).filter((piece): piece is Run => typeof piece !== "string");
+	const cleaned = piText.split("\n").map(splitLine);
 	let next = 0;
-	let previous: { line: number; row: number; end: number } | undefined;
-	const out: string[] = [];
-	for (let row = 0; row < lines.length; row++) {
-		const line = lines[row]!;
-		const runs = placeholderRuns(line);
-		if (runs.length === 0) {
-			out.push(line);
-			continue;
+	for (const line of cleaned) {
+		for (const piece of line) {
+			if (typeof piece === "string") continue;
+			const raw = runs[next++];
+			if (!raw || raw.text !== piece.text) return undefined;
+			piece.id = raw.id;
 		}
-		let text = "";
-		let at = 0;
-		let copied = 0;
-		let skipped = 0;
-		let content = false;
-		for (const run of runs) {
-			const between = line.slice(at, run.from);
-			if (between.trim()) content = true;
-			const continues =
-				previous !== undefined &&
-				previous.line === row - 1 &&
-				(run.row === previous.row + 1 || (run.row === previous.row && run.start === previous.end + 1));
-			previous = { line: row, row: run.row, end: run.end };
-			if (continues) {
-				text += between;
-				skipped++;
-			} else {
-				const source = groups[next++];
-				text += between + (source ? source.markdown : line.slice(run.from, run.to));
-				copied++;
-			}
-			at = run.to;
-		}
-		const rest = line.slice(at);
-		if (rest.trim()) content = true;
-		text += rest;
-		if (!content && copied === 0 && skipped > 0) continue;
-		out.push(copied > 0 && !content ? text.trim() : text.trimEnd());
 	}
-	// Raw rows whose formulas never showed up in the rewritten text: the two are
-	// not the same selection, so keep pi's text rather than guess.
-	if (next < groups.length) return undefined;
-	const text = out.join("\n");
-	return text.length > 0 ? text : undefined;
+	if (next !== runs.length) return undefined;
+	return copySelection(cleaned) || undefined;
 }
 
 interface SelectionPoint {
@@ -317,9 +208,8 @@ function findScrollBox(box: LayoutBox | undefined, scrollView: unknown): LayoutB
 
 /**
  * The active selection with formulas as Markdown, read the way pi-tui reads
- * it. Undefined when that is not possible, or when the plain text would not
- * match pi's own (a pi version that selects differently): the caller then
- * keeps pi's text.
+ * it. If another extension changed the text, require matching placeholder
+ * runs. Return undefined to keep pi's text when the selection is ambiguous.
  */
 export function selectionTextWithFormulas(host: SelectionHost, piText: string): string | undefined {
 	const selection = host.getSelectionBounds?.();
