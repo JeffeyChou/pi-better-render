@@ -1,14 +1,43 @@
 # pi-better-render
 
-Rich rendering of Markdown, code, tables and LaTeX formulas for terminal coding agents: in
-[pi](https://pi.dev) while the reply streams, and in Claude Code as a plugin. Formulas are images in
-terminals with the Kitty graphics protocol and a Unicode approximation elsewhere.
+Render Markdown, code, tables and LaTeX as replies stream in [pi](https://pi.dev). In Claude Code,
+the plugin renders formulas and tables when each text block is complete. Formulas appear as images
+in supported terminals and as Unicode text elsewhere.
+
+[Install](#install) · [Supported terminals](#supported-terminals) · [Configuration](#commands-and-environment-variables) · [Release notes](https://github.com/JeffeyChou/pi-better-render/releases)
 
 ![Streaming Markdown, tables, code and formulas in Ghostty](assets/demo.gif)
 
-It is display only: it changes how a reply is drawn, never the reply, so the session, the transcript
-and the model's context keep the original Markdown and LaTeX. MathJax 4 runs in process, with no
-browser, Pandoc or daemon, at about 1 ms per formula.
+Only the display changes. The session, transcript and model context keep the original Markdown and
+LaTeX. MathJax 4 runs in process at about 1 ms per formula, with no browser, Pandoc or daemon.
+
+## Install
+
+### pi
+
+```sh
+pi install npm:pi-better-render
+```
+
+To try it for one session, run `pi -e npm:pi-better-render`. To install from the repository,
+run `pi install git:github.com/JeffeyChou/pi-better-render`.
+
+### Claude Code
+
+Run this at the Claude Code prompt, then start a new session or run `/reload-plugins`.
+
+```
+/plugin install better-render --marketplace JeffeyChou/pi-better-render
+```
+
+### Installer for either host
+
+The [`better-render`](packages/better-render) CLI checks your setup and runs the host's installer.
+
+```sh
+npx better-render install --target pi   # or --target claude
+npx better-render doctor                # hosts, versions and what is installed
+```
 
 ## Supported hosts
 
@@ -42,29 +71,6 @@ with this reason, and `better-render install --target codex|agy` refuses.
 pi 1.4.0 on macOS, in light and dark themes, fullscreen and regular mode. For a terminal pi does not
 detect, start it with `PI_IMAGE_PROTOCOL=kitty`, plus `PI_BETTER_RENDER_IMAGES=placeholder` if the
 terminal supports Unicode placeholders.
-
-## Install
-
-pi:
-
-```sh
-pi install npm:pi-better-render
-pi install git:github.com/JeffeyChou/pi-better-render
-pi -e npm:pi-better-render              # one run without installing
-```
-
-Claude Code, at its prompt (then start a new session or run `/reload-plugins`):
-
-```
-/plugin install better-render --marketplace JeffeyChou/pi-better-render
-```
-
-Or let the [`better-render`](packages/better-render) installer run the host's own installer:
-
-```sh
-npx better-render install --target pi   # or --target claude
-npx better-render doctor                # hosts, versions and what is installed
-```
 
 ## TeX packages
 
@@ -141,90 +147,11 @@ Environment variables (pi; Claude Code reads only `PI_BETTER_RENDER_TEX_PACKAGES
 | `PI_BETTER_RENDER_DEPS_DIR`, `PI_BETTER_RENDER_FONTS_DIR` | Where downloads go |
 | `PI_BETTER_RENDER_DEBUG=1` | Log context-sanitizer checks to `~/.pi/agent/better-render-debug.log` |
 
-## Development
+## Contributing
 
-```sh
-npm test                                                  # unit tests (rebuilds vendor/ and plugins/claude/lib first)
-npm run typecheck
-npm run test:claude                                       # the plugin in Claude Code's sandbox (needs `claude`)
-npm run test:installer
-npm run check:pack                                        # what each npm package would publish
-node tools/verify-pi-tarball.mjs                          # the pi tarball, installed clean, renders
-node tools/verify-claude-install.mjs                      # the plugin, installed from the marketplace into an empty config
-npm run bench                                             # streaming cost per delta
-npm run preview -- test/fixtures/perceptron.md [--live]   # render a file in this terminal
-```
-
-| Path | What it is |
-|---|---|
-| `src/core` | Host-neutral renderer: Markdown lexer, block, inline and CJK table layout, MathJax (TeX → SVG → PNG), caches |
-| `src/pi` | pi extension: the Markdown component patch, Kitty graphics, copying, fonts, TeX fallback, Mermaid, resvg-js |
-| `src/claude`, `plugins/claude` | Claude Code plugin: the render hook and `Image` elements, with MathJax and resvg-wasm bundled into `plugins/claude/lib` |
-| `packages/better-render` | The `better-render` installer and `doctor` (its own npm package) |
-
-`npm run build` writes `vendor/` (the MathJax parts in use, so an install is about 15 MB instead of
-118 MB) and `plugins/claude/lib/` (ES module chunks within Claude Code's 1 MiB-per-file and 8 MiB
-limits, `resvg.wasm`, glyph data as JSON). Both are committed, because pi installs git packages and
-Claude Code installs plugins without a build step; CI checks that they match their sources.
-`npm publish` runs the typecheck and tests first.
-
-## Changelog
-
-### 0.6.0 (2026-12-04)
-
-- Claude Code plugin (`plugins/claude`), installed from this repository's marketplace: formula
-  images in Ghostty and kitty and aligned CJK tables in Claude Code replies, display only
-  ([#10](https://github.com/JeffeyChou/pi-better-render/pull/10)).
-- `\div` is the division sign again; the bundled `physics` package had turned it into ∇·
-  ([#12](https://github.com/JeffeyChou/pi-better-render/issues/12)).
-- `PI_BETTER_RENDER_TEX_PACKAGES` and the plugin's `texPackages` option choose the MathJax TeX
-  packages ([#13](https://github.com/JeffeyChou/pi-better-render/pull/13)).
-- The [`better-render`](packages/better-render) installer: `install --target pi|claude` and
-  `doctor`, which lists Codex and the Antigravity CLI as not supported yet
-  ([#11](https://github.com/JeffeyChou/pi-better-render/pull/11)).
-- The renderer is split into a host-neutral core (`src/core`) and the pi adapter (`src/pi`). pi's
-  rendering is unchanged; the extension entry moved to `src/pi/index.ts`.
-
-### 0.5.0 (2026-10-31)
-
-All in [#6](https://github.com/JeffeyChou/pi-better-render/pull/6).
-
-- Formulas were nearly invisible in light terminals with pi's default `system` theme
-  ([#5](https://github.com/JeffeyChou/pi-better-render/issues/5)). They now take the theme's text
-  color, and messages already on screen follow theme switches.
-- Selecting text in fullscreen mode copies formulas as their Markdown source instead of placeholder
-  characters.
-- Tested in Ghostty, kitty and WezTerm, with a terminal support table in this README.
-- WezTerm showed only the last row of a display formula, and only the last copy of a formula used
-  twice. Every row and every copy now shows.
-- A terminal started from a Ghostty or kitty shell (`open -a WezTerm`) was taken for Ghostty or kitty
-  and got garbled formulas.
-
-### 0.4.0 (2026-10-18)
-
-- Copy buttons on code blocks in fullscreen mode
-  ([#2](https://github.com/JeffeyChou/pi-better-render/pull/2), by @xiaotianxt).
-- Font download tests wait for the download instead of a fixed delay (#3, #4).
-
-### 0.3.0 (2026-10-12)
-
-- Formulas stay in the scrollback after pi exits, and after `/new`, `/resume` or `/reload`
-  ([#1](https://github.com/JeffeyChou/pi-better-render/pull/1)).
-- Formulas survive pi's fullscreen redraws, which delete image placements.
-- Formula images in WezTerm and Warp, through direct placements. `PI_BETTER_RENDER_IMAGES` overrides
-  the detection.
-
-### 0.2.0 (2026-09-24)
-
-- Mermaid diagrams as box drawings, with the renderer downloaded on first use, and
-  `/better-render mermaid`.
-- CJK text in formulas, with Noto Sans SC/KR downloaded when no system font covers it.
-- MathJax is bundled into `vendor/`, so an install shrinks from 118 MB to about 15 MB.
-
-### 0.1.0 (2026-09-24)
-
-- First release: streaming Markdown, code, tables and MathJax 4 formula images in pi's TUI, display
-  only, with incremental lexing.
+We welcome [pull requests](https://github.com/JeffeyChou/pi-better-render/pulls) and
+[issues](https://github.com/JeffeyChou/pi-better-render/issues/new/choose).
+See the [contributing guide](CONTRIBUTING.md) for development setup, tests and examples of useful reports.
 
 ## Credits
 
