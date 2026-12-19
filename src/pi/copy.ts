@@ -41,7 +41,8 @@ export function forgetFormulaSources(): void {
 
 /** Consecutive placeholder cells of one image row. */
 interface Run {
-	id: number;
+	/** Image IDs are carried by foreground colors, which plain selections lack. */
+	id: number | undefined;
 	row: number;
 	start: number;
 	end: number;
@@ -77,11 +78,6 @@ function splitLine(line: string): (string | Run)[] {
 			}
 			const cell = line.slice(i, j);
 			i = j;
-			if (fg === undefined) {
-				run = undefined;
-				text += cell;
-				continue;
-			}
 			const row = marks[0] ?? 0;
 			const column = marks[1] ?? (run && run.row === row ? run.end + 1 : 0);
 			if (run && run.id === fg && run.row === row && run.end + 1 === column) {
@@ -113,6 +109,10 @@ function splitLine(line: string): (string | Run)[] {
  * they are.
  */
 export function selectionWithFormulas(lines: string[]): string {
+	return copySelection(lines.map(splitLine));
+}
+
+function copySelection(lines: (string | Run)[][]): string {
 	const last = new Map<number, { line: number; row: number; end: number }>();
 	const out: string[] = [];
 	lines.forEach((line, index) => {
@@ -120,20 +120,20 @@ export function selectionWithFormulas(lines: string[]): string {
 		let onlyFormulas = true;
 		let copied = 0;
 		let skipped = 0;
-		for (const piece of splitLine(line)) {
+		for (const piece of line) {
 			if (typeof piece === "string") {
 				text += piece;
 				if (piece.trim()) onlyFormulas = false;
 				continue;
 			}
-			const source = sources.get(piece.id);
-			const previous = last.get(piece.id);
-			last.set(piece.id, { line: index, row: piece.row, end: piece.end });
-			if (!source) {
+			const source = piece.id === undefined ? undefined : sources.get(piece.id);
+			if (!source || piece.id === undefined) {
 				text += piece.text;
 				onlyFormulas = false;
 				continue;
 			}
+			const previous = last.get(piece.id);
+			last.set(piece.id, { line: index, row: piece.row, end: piece.end });
 			const continues =
 				previous !== undefined &&
 				previous.line === index - 1 &&
@@ -151,6 +151,28 @@ export function selectionWithFormulas(lines: string[]): string {
 		out.push(onlyFormulas && copied > 0 ? text.trim() : text.trimEnd());
 	});
 	return out.join("\n");
+}
+
+/**
+ * pi-tidy can strip frame borders and entire border rows before we see the
+ * selection. Keep its text and restore the image IDs from the rendered rows
+ * only if every placeholder run (including row and column marks) still matches
+ * in order. The same copy logic then handles wrapping and unknown images.
+ */
+function formulasInRewrittenText(rawLines: string[], piText: string): string | undefined {
+	const runs = rawLines.flatMap(splitLine).filter((piece): piece is Run => typeof piece !== "string");
+	const cleaned = piText.split("\n").map(splitLine);
+	let next = 0;
+	for (const line of cleaned) {
+		for (const piece of line) {
+			if (typeof piece === "string") continue;
+			const raw = runs[next++];
+			if (!raw || raw.text !== piece.text) return undefined;
+			piece.id = raw.id;
+		}
+	}
+	if (next !== runs.length) return undefined;
+	return copySelection(cleaned) || undefined;
 }
 
 interface SelectionPoint {
@@ -186,9 +208,8 @@ function findScrollBox(box: LayoutBox | undefined, scrollView: unknown): LayoutB
 
 /**
  * The active selection with formulas as Markdown, read the way pi-tui reads
- * it. Undefined when that is not possible, or when the plain text would not
- * match pi's own (a pi version that selects differently): the caller then
- * keeps pi's text.
+ * it. If another extension changed the text, require matching placeholder
+ * runs. Return undefined to keep pi's text when the selection is ambiguous.
  */
 export function selectionTextWithFormulas(host: SelectionHost, piText: string): string | undefined {
 	const selection = host.getSelectionBounds?.();
@@ -203,7 +224,9 @@ export function selectionTextWithFormulas(host: SelectionHost, piText: string): 
 		const columns = host.getSelectionColumns(line, row, selection);
 		lines.push(sliceByColumn(line, columns.start, Math.max(0, columns.end - columns.start), true));
 	}
-	if (lines.map((line) => stripTerminalSequences(line).trimEnd()).join("\n") !== piText) return undefined;
+	if (lines.map((line) => stripTerminalSequences(line).trimEnd()).join("\n") !== piText) {
+		return formulasInRewrittenText(lines, piText);
+	}
 	const text = selectionWithFormulas(lines);
 	return text.length > 0 ? text : undefined;
 }
