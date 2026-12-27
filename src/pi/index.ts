@@ -16,6 +16,7 @@ import { createMathRenderer, mathStats, clearFormulaCache } from "./formula.ts";
 import { deleteImages, forgetImages, imageMode, installFrameHook } from "./kitty.ts";
 import { loadMathJax, mathjaxBundled, mathjaxError, mathjaxReady, texPackagesStatus } from "../core/math/mathjax.ts";
 import { detectTexBackend } from "./tex-backend.ts";
+import { MarkdownImages } from "./markdown-images.ts";
 import { applyPatch, removePatch } from "./patch.ts";
 import { clearLexCache } from "../core/render/lexer.ts";
 import { depsDir, mermaidEngine } from "./mermaid.ts";
@@ -26,6 +27,7 @@ import { createStyle, plainStyle, type Style, styleKey } from "../core/style.ts"
 
 let ui: ExtensionContext["ui"] | undefined;
 let tui: { mode?: string; requestRender?: () => void; invalidate?: () => void; terminal?: { write(data: string): void } } | undefined;
+let images: MarkdownImages | undefined;
 let uninstallFrameHook: (() => void) | undefined;
 let uninstallCopyHook: (() => void) | undefined;
 
@@ -107,6 +109,7 @@ function dropCaches(freeTerminalImages: boolean): void {
 	clearBlockCache();
 	clearLexCache();
 	clearFormulaCache();
+	images?.clear();
 	if (freeTerminalImages) deleteImages();
 	else forgetImages();
 }
@@ -160,6 +163,7 @@ const COMMANDS = [
 	{ value: "math:off", label: "math:off", description: "Never render formulas as images" },
 	{ value: "lines", label: "lines", description: "Toggle code block line numbers" },
 	{ value: "mermaid", label: "mermaid", description: "Toggle drawing mermaid blocks as diagrams" },
+	{ value: "images", label: "images", description: "Choose an HTTPS image to preview" },
 	{ value: "clear-cache", label: "clear-cache", description: "Drop cached renders and terminal images" },
 ];
 
@@ -169,9 +173,10 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 		ui = ctx.ui;
 		styleCache = undefined;
 		captureTui(ctx);
+		images = new MarkdownImages(ctx.cwd);
 		applyPatch((text, paddingX, streaming, transform) => {
 			return new RichMarkdown(text, {
-				style: currentStyle, math, streaming, paddingX, transform,
+				style: currentStyle, math, streaming, paddingX, transform, images,
 				copyCode: tui?.mode === "fullscreen" ? copyToClipboard : undefined,
 				onCopyError: (error) => ui?.notify(`Could not copy code: ${error instanceof Error ? error.message : String(error)}`, "error"),
 				requestRender: () => tui?.requestRender?.(),
@@ -191,6 +196,7 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 		uninstallCopyHook?.();
 		uninstallCopyHook = undefined;
 		dropCaches(false);
+		images = undefined;
 		setRenderRequester(undefined);
 		tui = undefined;
 		ui = undefined;
@@ -210,12 +216,17 @@ export default function piBetterRender(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("better-render", {
-		description: "Rich Markdown / math rendering: status | on | off | math:streaming|final|off | lines | mermaid | clear-cache",
+		description: "Rich Markdown / math rendering: status | on | off | math:streaming|final|off | lines | mermaid | images | clear-cache",
 		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.value.startsWith(prefix.trim())),
 		handler: async (args, ctx) => {
 			const arg = args.trim().toLowerCase();
 			if (arg === "" || arg === "status") {
 				ctx.ui.notify(statusText(), "info");
+				return;
+			}
+			if (arg === "images") {
+				if (!images?.pendingUrls) ctx.ui.notify("No HTTPS images waiting for approval", "info");
+				else await images.choose((title, urls) => ctx.ui.select(title, urls));
 				return;
 			}
 			if (arg === "on" || arg === "off") {

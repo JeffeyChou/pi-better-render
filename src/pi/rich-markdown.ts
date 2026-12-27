@@ -7,19 +7,36 @@
  */
 import { type Component, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { codeButtonText, type CopyStatus } from "../core/render/code-action.ts";
-import type { CodeAction } from "../core/render/context.ts";
+import { renderBlocks } from "../core/render/blocks.ts";
+import type { CodeAction, RenderContext } from "../core/render/context.ts";
+import { renderInline } from "../core/render/inline.ts";
+import { lex } from "../core/render/lexer.ts";
 import { renderMarkdown as renderCore, type RenderOptions } from "../core/render/markdown.ts";
 import { state } from "../core/state.ts";
 import type { Style } from "../core/style.ts";
 import { sliceByColumn, visibleWidth } from "../core/text.ts";
 
+import type { MarkdownImages } from "./markdown-images.ts";
 import { mermaidDiagram } from "./mermaid.ts";
 
 export { cacheStats, clearBlockCache, type RenderOptions } from "../core/render/markdown.ts";
 
 /** The core renderer with pi's defaults: mermaid blocks become diagrams unless `diagram` says otherwise. */
-export function renderMarkdown(markdown: string, width: number, options: RenderOptions, actions?: CodeAction[]): string[] {
-	return renderCore(markdown, width, { ...options, diagram: "diagram" in options ? options.diagram : mermaidDiagram }, actions);
+export function renderMarkdown(markdown: string, width: number, options: RenderOptions & { images?: MarkdownImages }, actions?: CodeAction[]): string[] {
+	const { images, streaming } = options;
+	const diagram = "diagram" in options ? options.diagram : mermaidDiagram;
+	if (!images || streaming || !markdown.includes("![")) return renderCore(markdown, width, { ...options, diagram }, actions);
+
+	const ctx: RenderContext = { ...options, diagram, width, listDepth: 0, onCode: actions ? (action) => actions.push(action) : undefined };
+	const blocks = lex(markdown, false).map((block) => {
+		if (block.type !== "paragraph" || !block.tokens?.some((token) => token.type === "image")) return block;
+		const text = block.tokens.map((token) => {
+			const label = renderInline([token], ctx);
+			return token.type === "image" ? images.render(token.href, token.raw, label, width) : label;
+		}).join("").replace(/^\n|\n$/g, "");
+		return { type: "text", text };
+	});
+	return renderBlocks(blocks, ctx);
 }
 
 export type MarkdownTransform = (markdown: string, availableWidth: number) => string;
@@ -28,6 +45,7 @@ export interface RichMarkdownOptions extends Omit<RenderOptions, "style"> {
 	/** A Style, or a function returning the current one on every render (follows theme switches). */
 	style: Style | (() => Style);
 	paddingX: number;
+	images?: MarkdownImages;
 	transform?: MarkdownTransform;
 	copyCode?: (code: string) => Promise<void>;
 	onCopyError?: (error: unknown) => void;
@@ -69,7 +87,7 @@ export class RichMarkdown implements Component {
 		const prefix = " ".repeat(padding);
 		const actions: CodeAction[] = [];
 		const lines = markdown.trim()
-			? renderCore(markdown, contentWidth, { style, math: this.options.math, streaming: this.options.streaming, diagram: "diagram" in this.options ? this.options.diagram : mermaidDiagram }, this.options.copyCode ? actions : undefined)
+			? renderMarkdown(markdown, contentWidth, { ...this.options, style }, this.options.copyCode ? actions : undefined)
 				.map((line) => (line ? prefix + line : line))
 			: [];
 		this.actions = actions.map((action) => ({ ...action, x: action.x + padding }));
