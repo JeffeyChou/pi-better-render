@@ -17,12 +17,14 @@ declare module "@earendil-works/pi-coding-agent" {
 
 	export interface ExtensionUIContext {
 		readonly theme: any;
+		select(title: string, options: string[]): Promise<string | undefined>;
 		notify(message: string, type?: "info" | "warning" | "error"): void;
 		setWidget(key: string, content: ((tui: any, theme: any) => Component & { dispose?(): void }) | undefined, options?: unknown): void;
 		setStatus(key: string, text: string | undefined): void;
 	}
 
 	export interface ExtensionContext {
+		cwd: string;
 		hasUI: boolean;
 		ui: ExtensionUIContext;
 	}

@@ -97,6 +97,11 @@ and `\Im` as Re and Im; `-physics` gives LaTeX's ℜ and ℑ.
 
 - **Markdown:** headings, emphasis, clickable links (OSC 8), lists and task lists, quotes, GitHub
   callouts (`> [!NOTE]`, `[!TIP]`, `[!WARNING]` …) and rules.
+- **Markdown images (pi):** in a Kitty graphics terminal, `![plot](plots/result.png)` in a
+  top-level paragraph previews a PNG or JPEG inside the session working directory once the reply
+  finishes. HTTPS images stay links until you select a URL with `/better-render images`. No
+  redirects, SVGs or other URL schemes. Limits per session: 32 images, 4 MiB and 16 megapixels
+  each. Use `clear-cache` to refresh files and forget approvals. Previews are display-only.
 - **Code:** a background block with the language label and syntax highlighting. In pi's fullscreen
   mode a **Copy** button copies the source without fences or line numbers.
 - **Tables:** rounded borders, column alignment and correct CJK widths. Narrow terminals shrink the
@@ -123,6 +128,7 @@ pi: `/better-render <argument>`
 | `math:streaming` / `math:final` / `math:off` | Formula images while streaming, after the message ends, or never |
 | `lines` | Toggle line numbers in code blocks |
 | `mermaid` | Toggle Mermaid diagrams (off shows their source) |
+| `images` | Select one HTTPS image to fetch and preview in this session |
 | `clear-cache` | Drop cached renders and free terminal images (formulas in the scrollback go blank) |
 
 Claude Code: `/better-render` shows whether formulas are images and why, the math engine, the TeX
